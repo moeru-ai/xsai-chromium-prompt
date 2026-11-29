@@ -18,6 +18,8 @@ xsAI Chromium Prompt API Provider aligned the API of xsAI:
 import { generateText } from '@xsai/generate-text'
 import { checkPromptAvailability, createChatProvider } from 'xsai-chromium-prompt'
 
+const existence = checkPromptExistSync()
+
 const availability = await checkPromptAvailability()
 if (availability === 'available') {
   const chatProvider = createChatProvider()
@@ -31,9 +33,27 @@ if (availability === 'available') {
 }
 ```
 
+## Functions
+
+### `checkPromptExistSync(): boolean`
+
+No arguments. It returns a bool value and performs a basic check to see if the Prompt API is available. It will work as expected in the most of the circumstances.
+
+### `checkPromptAvailability(options?: LanguageModelCreateCoreOptions): Promise<Availability>`
+
+The argument is the same as that of `LanguageModel.availability()` from the [Prompt API](https://developer.chrome.com/docs/ai/get-started#model_download). The return is same as that too. It can check the availability
+
+### `downloadModel(onProgress?: (progress: number) => void, options?: LanguageModelCreateCoreOptions): Promise<Availability>`
+
+The first argument is the function to get the download progress on time. The second argument is the same as that of `LanguageModel.availability()` from the [Prompt API](https://developer.chrome.com/docs/ai/get-started#model_download). The return is the same as that too. It can start to download the model or check the status of downloading including download progress
+
+### `createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider`
+
+The argument is basically the same as that of `LanguageModel.create()` from the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api#create_a_session), expect `signal` and `monitor`. It returns a xsai 0.x `ChatProvider` of Prompt API.
+
 ## Features
 
-`xsai-chromium-prompt` is just a wrapper for [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables  `xsai` to interface with Gemini Nano in Chrome. Text is the only avaliable sub-provider due to the limitation of AI on Chrome, whichs means that it can only create a provider for `@xsai/generate-text` and `@xsai/stream-text`.
+`xsai-chromium-prompt` is just a wrapper for [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables  `xsai` to interface with Gemini Nano in Chrome. Text is the only available sub-provider due to the limitation of AI on Chrome, which means that it can only create a provider for `@xsai/generate-text` and `@xsai/stream-text`.
 
 ### Runtime-agnostic
 
