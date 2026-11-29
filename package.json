@@ -1,7 +1,7 @@
 {
   "name": "@xsai-chromium-prompt/root",
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "private": true,
   "packageManager": "pnpm@12.5.1",
   "description": "Chromium Prompt API wrapper makes it easy to use with xsai",

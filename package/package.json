@@ -1,7 +1,7 @@
 {
   "name": "xsai-chromium-prompt",
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Chromium Prompt API wrapper makes it easy to use with xsai",
   "author": {
     "name": "Moeru AI",
