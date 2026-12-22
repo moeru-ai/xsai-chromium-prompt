@@ -38,11 +38,7 @@
     "build": "pkgroll"
   },
   "dependencies": {
-    "@xsai-ext/providers": "^0.5.0",
-    "@xsai/generate-text": "catalog:",
-    "@xsai/shared": "~0.5.0",
-    "@xsai/shared-chat": "catalog:",
-    "@xsai/stream-text": "catalog:"
+    "@xsai/text": "catalog:"
   },
   "devDependencies": {
     "@types/dom-chromium-ai": "^0.0.17"

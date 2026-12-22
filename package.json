@@ -3,7 +3,7 @@
   "type": "module",
   "version": "0.3.2",
   "private": true,
-  "packageManager": "pnpm@12.5.1",
+  "packageManager": "pnpm@12.3.4",
   "description": "Chromium Prompt API wrapper makes it easy to use with xsai",
   "repository": "github:moeru-ai/xsai-chromium-prompt",
   "scripts": {

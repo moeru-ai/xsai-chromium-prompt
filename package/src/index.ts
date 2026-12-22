@@ -1,9 +1,8 @@
 /// <reference types="dom-chromium-ai" />
 
-import type { GenerateTextResponse } from '@xsai/generate-text'
-import type { CommonRequestOptions } from '@xsai/shared'
-import type { AudioContentPart, ChatOptions, CommonContentPart, ImageContentPart, Message, RefusalContentPart } from '@xsai/shared-chat'
-import type { StreamTextChunkResult } from '@xsai/stream-text'
+import type { AudioPart, Content, ImagePart, Message, TextEvent, LanguageModel as XSALanguageModel } from '@xsai/text'
+
+import { XSAIError } from '@xsai/text'
 
 // Copy from dom-chromium-ai
 
@@ -53,10 +52,9 @@ export interface LanguageModelToolFunction {
   (...args: any[]): Promise<string>
 }
 
-// The model should be decided by the user or chrome itself.
-// eslint-disable-next-line unused-imports/no-unused-vars
-interface ChatProvider<T = string> {
-  chat: () => CommonRequestOptions
+interface ChatProvider {
+  model: XSALanguageModel
+  protocol: 'chat-completions'
 }
 
 type LanguageModelMessageType = 'audio' | 'image' | 'text'
@@ -111,65 +109,73 @@ export async function downloadModel(onProgress?: (progress: number) => void, opt
 
 // Because of the format of messages is different between chromium
 
-async function convertAudioContentToAudioBuffer(content: AudioContentPart): Promise<AudioBuffer> {
-  const binaryString = window.atob(content.input_audio.data)
-  const bytes = Uint8Array.from(binaryString, ch => ch.charCodeAt(0))
-  const arrayBuffer = bytes.buffer
+async function convertAudioToAudioBuffer(content: AudioPart): Promise<AudioBuffer> {
+  const src = content.data instanceof URL ? content.data.href : content.data
+  if (typeof src !== 'string' || src.length === 0)
+    throw new TypeError('AudioPart.dataNotStringOrURL')
+  const isLink = /^(?:https?:|blob:|data:)/i.test(src) || src.startsWith('/') || src.startsWith('./')
+  const arrayBuffer = isLink
+    ? await fetch(src).then((res) => {
+        if (!res.ok)
+          throw new Error('FailedToGetAudio')
+        return res.arrayBuffer()
+      })
+    : Uint8Array.from(atob(src), ch => ch.charCodeAt(0)).buffer
   const audioContext = new window.AudioContext()
   return audioContext.decodeAudioData(arrayBuffer)
 }
 
-async function convertImageContentToImageBitmapSource(content: ImageContentPart): Promise<ImageBitmap> {
-  const res = await fetch(content.image_url.url)
+async function convertImageToImageBitmapSource(content: ImagePart): Promise<ImageBitmap> {
+  const res = await fetch(content.data)
   if (!res.ok)
     throw new Error('FailedToGetImage')
   const blob = await res.blob()
   return createImageBitmap(blob)
 }
 
-async function convertXsaiContentToPromptApiContent(content: (CommonContentPart | RefusalContentPart)[] | string): Promise<LanguageModelMessageContent[] | string> {
+async function convertXsaiContentToPromptApiContent(content: readonly Content[] | string): Promise<LanguageModelMessageContent[] | string> {
   if (typeof content === 'string') {
     return content
   }
-  else if (typeof content === 'object') {
-    const promptContent: LanguageModelMessageContent[] = []
-    for (const contentItem of content) {
-      switch (contentItem.type) {
-        case 'image_url':
-          promptContent.push({
-            type: 'image',
-            value: await convertImageContentToImageBitmapSource(contentItem),
-          })
-          break
-        case 'input_audio':
-          promptContent.push({
-            type: 'audio',
-            value: await convertAudioContentToAudioBuffer(contentItem),
-          })
-          break
-        case 'text':
-          promptContent.push({
-            type: 'text',
-            value: contentItem.text,
-          })
-          break
-      }
+
+  const promptContent: LanguageModelMessageContent[] = []
+  for (const contentItem of content) {
+    switch (contentItem.type) {
+      case 'audio':
+        promptContent.push({
+          type: 'audio',
+          value: await convertAudioToAudioBuffer(contentItem),
+        })
+        break
+      case 'image':
+        promptContent.push({
+          type: 'image',
+          value: await convertImageToImageBitmapSource(contentItem),
+        })
+        break
+      case 'text':
+        promptContent.push({
+          type: 'text',
+          value: contentItem.text,
+        })
+        break
+      // Chromium Prompt API only supports text, image, and audio content parts.
     }
-    return promptContent
   }
-  else {
-    return ''
-  }
+  return promptContent
 }
 
-async function convertXsaiToPromptApi(messages: Message[]): Promise<{ promptMessages: LanguageModelMessage[], systemMessage: LanguageModelSystemMessage | null | undefined }> {
+async function convertXsaiToPromptApi(input: readonly Message[] | string): Promise<{ promptMessages: LanguageModelMessage[], systemMessage: LanguageModelSystemMessage | null }> {
+  const messages: readonly Message[] = typeof input === 'string'
+    ? [{ content: input, role: 'user' }]
+    : input
   let systemMessage: LanguageModelSystemMessage | null = null
   const promptMessages: LanguageModelMessage[] = []
   let startIndex = 0
 
   if (messages.length > 0) {
     const possibleSystemMessage = messages[0]
-    if (possibleSystemMessage && (possibleSystemMessage.role === 'developer' || possibleSystemMessage.role === 'system')) {
+    if (possibleSystemMessage?.role === 'system') {
       systemMessage = {
         content: await convertXsaiContentToPromptApiContent(possibleSystemMessage.content),
         role: 'system',
@@ -182,123 +188,111 @@ async function convertXsaiToPromptApi(messages: Message[]): Promise<{ promptMess
       switch (messageItem.role) {
         case 'assistant':
           promptMessages.push({
-            content: await convertXsaiContentToPromptApiContent(messageItem.content ?? ''),
+            content: await convertXsaiContentToPromptApiContent(messageItem.content),
             role: 'assistant',
           })
           break
         case 'user':
           promptMessages.push({
-            content: await convertXsaiContentToPromptApiContent(messageItem.content!),
+            content: await convertXsaiContentToPromptApiContent(messageItem.content),
             role: 'user',
           })
+          break
       }
     }
   }
   return { promptMessages, systemMessage }
 }
 
-export const createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider => {
-  interface PromptAIOption extends ChatOptions {
-    stream?: boolean
+async function readPromptStream(
+  session: LanguageModel,
+  promptMessages: LanguageModelMessage[],
+  signal: AbortSignal | undefined,
+  onChunk: (chunk: string) => void,
+): Promise<void> {
+  const reader = session.promptStreaming(promptMessages, { signal }).getReader()
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done)
+        break
+      onChunk(value)
+    }
   }
-  return {
-    chat: () => Object.assign({
-      baseURL: 'https://chromium-prompt.local/v1',
-      fetch: async (_: any, init: RequestInit) => {
-        const initBody = init.body?.toString() || '{}'
-        const body: PromptAIOption = JSON.parse(initBody)
-        const { promptMessages, systemMessage } = await convertXsaiToPromptApi(body.messages)
+  finally {
+    reader.releaseLock()
+  }
+}
+
+function toXSAIError(error: unknown): XSAIError {
+  if (XSAIError.isInstance(error))
+    return error
+  return new XSAIError('model-error', error instanceof Error ? error.message : String(error), { cause: error })
+}
+
+export const createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider => {
+  const languageModel: XSALanguageModel = async ({ input, signal }) => new ReadableStream<TextEvent>({
+    async start(controller) {
+      controller.enqueue({ type: 'step.start' })
+      let session: LanguageModel | undefined
+      let text = ''
+      let textStarted = false
+
+      try {
+        signal?.throwIfAborted()
+        const { promptMessages, systemMessage } = await convertXsaiToPromptApi(input)
         // Create a fresh copy of options for each request to ensure isolated context
-        const createOption: LanguageModelCreateOptions = structuredClone(options ?? {})
+        const createOption: LanguageModelCreateOptions = { ...options }
         if (systemMessage)
           createOption.initialPrompts = [systemMessage]
-        const session = await LanguageModel.create(createOption)
-        const resId = crypto.randomUUID()
-        const encoder = new TextEncoder()
-        if (body.stream) {
-          const streamCompletion = session.promptStreaming(promptMessages)
-          const sseStream = new ReadableStream({
-            async start(controller) {
-              // eslint-disable-next-line sonarjs/no-nested-functions
-              const enqueueSseEvent = (event: StreamTextChunkResult) => {
-                // eslint-disable-next-line @masknet/string-no-data-url
-                controller.enqueue(encoder.encode(`data:${JSON.stringify(event)}\n\n`))
-              }
-              for await (const chunk of streamCompletion) {
-                const eventData: StreamTextChunkResult = {
-                  choices: [{
-                    delta: { content: chunk, role: 'assistant' },
-                    finish_reason: undefined,
-                    index: 0,
-                  }],
-                  created: Math.floor(Date.now() / 1000),
-                  id: resId,
-                  model: 'chromium-prompt-API',
-                  object: 'chat.completion.chunk',
-                  system_fingerprint: '',
-                  usage: {
-                    completion_tokens: 0,
-                    prompt_tokens: session.contextUsage,
-                    total_tokens: session.contextUsage,
-                  },
-                }
-                enqueueSseEvent(eventData)
-              }
-              const finalEvent: StreamTextChunkResult = {
-                choices: [{
-                  delta: { role: 'assistant' },
-                  finish_reason: 'stop',
-                  index: 0,
-                }],
-                created: Math.floor(Date.now() / 1000),
-                id: resId,
-                model: 'chromium-prompt-API',
-                object: 'chat.completion.chunk',
-                system_fingerprint: '',
-                usage: {
-                  completion_tokens: 0,
-                  prompt_tokens: session.contextUsage,
-                  total_tokens: session.contextUsage,
-                },
-              }
-              enqueueSseEvent(finalEvent)
-              controller.close()
-            },
-          })
-          return new Response(sseStream, {
-            headers: {
-              'Content-Type': 'text/event-stream',
-            },
-          })
-        }
-        else {
-          const completion = await session.prompt(promptMessages)
-          const res: GenerateTextResponse = {
-            choices: [{
-              finish_reason: 'stop',
-              index: 0,
-              message: {
-                content: completion,
-                role: 'assistant',
-              },
-            }],
-            created: Math.floor(Date.now() / 1000),
-            id: resId,
-            model: 'chromium-prompt-API',
-            object: 'chat.completion',
-            system_fingerprint: '',
-            usage: {
-              completion_tokens: 0,
-              prompt_tokens: session.contextUsage,
-              total_tokens: session.contextUsage,
-            },
-          }
-          return new Response((encoder.encode(JSON.stringify(res))))
-        }
-      },
+        if (signal)
+          createOption.signal = signal
+        session = await LanguageModel.create(createOption)
 
-      // 'model' and 'baseURL' are mandatory
-      model: 'chromium-prompt-API',
-    }),
+        await readPromptStream(session, promptMessages, signal, (chunk) => {
+          if (!textStarted) {
+            controller.enqueue({ contentType: 'text', index: 0, type: 'content.start' })
+            textStarted = true
+          }
+          text += chunk
+          controller.enqueue({ delta: chunk, index: 0, type: 'text.delta' })
+        })
+
+        const content = textStarted ? [{ text, type: 'text' as const }] : []
+        if (textStarted)
+          controller.enqueue({ content: content[0]!, index: 0, type: 'content.end' })
+
+        const contextUsage = session.contextUsage
+        controller.enqueue({
+          message: { content, role: 'assistant' },
+          reason: 'stop',
+          status: 'completed',
+          type: 'step.end',
+          usage: {
+            inputTokens: contextUsage,
+            outputTokens: 0,
+            totalTokens: contextUsage,
+          },
+        })
+        controller.close()
+      }
+      catch (error) {
+        controller.enqueue({
+          error: toXSAIError(error),
+          message: { content: textStarted ? [{ text, type: 'text' }] : [], role: 'assistant' },
+          status: 'failed',
+          type: 'step.end',
+        })
+        controller.close()
+      }
+      finally {
+        session?.destroy()
+      }
+    },
+  })
+
+  return {
+    model: languageModel,
+    protocol: 'chat-completions',
   }
 }
