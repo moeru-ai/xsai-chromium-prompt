@@ -99,7 +99,9 @@ export async function downloadModel(onProgress?: (progress: number) => void, opt
           m.addEventListener('downloadprogress', e => onProgress(e.loaded))
       }
       await LanguageModel.create(entireOption)
-      return 'downloading'
+      if (onProgress)
+        onProgress(1)
+      return await checkPromptAvailability(options)
     }
     case 'unavailable':
     default:
@@ -109,28 +111,36 @@ export async function downloadModel(onProgress?: (progress: number) => void, opt
 
 // Because of the format of messages is different between chromium
 
-async function convertAudioToAudioBuffer(content: AudioPart): Promise<AudioBuffer> {
-  const src = content.data instanceof URL ? content.data.href : content.data
-  if (typeof src !== 'string' || src.length === 0)
-    throw new TypeError('AudioPart.dataNotStringOrURL')
-  const isLink = /^(?:https?:|blob:|data:)/i.test(src) || src.startsWith('/') || src.startsWith('./')
-  const arrayBuffer = isLink
-    ? await fetch(src).then((res) => {
-        if (!res.ok)
-          throw new Error('FailedToGetAudio')
-        return res.arrayBuffer()
-      })
-    : Uint8Array.from(atob(src), ch => ch.charCodeAt(0)).buffer
-  const audioContext = new window.AudioContext()
-  return audioContext.decodeAudioData(arrayBuffer)
+function base64ToUint8Array(src: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(src)
+  return Uint8Array.from(binary, ch => ch.charCodeAt(0))
 }
 
-async function convertImageToImageBitmapSource(content: ImagePart): Promise<ImageBitmap> {
-  const res = await fetch(content.data)
-  if (!res.ok)
-    throw new Error('FailedToGetImage')
-  const blob = await res.blob()
-  return createImageBitmap(blob)
+// The Prompt API accepts a BufferSource (ArrayBuffer) directly for audio, so
+// no AudioContext is needed (creating one per part leaks contexts and fails
+// after Chrome's limit of 6).
+async function convertAudioToBuffer(content: AudioPart): Promise<ArrayBuffer> {
+  const { isLink, src } = resolveContentSource(content.data, 'AudioPart')
+  if (isLink) {
+    const res = await fetch(src)
+    if (!res.ok)
+      throw new Error('FailedToGetAudio')
+    return res.arrayBuffer()
+  }
+  return base64ToUint8Array(src).buffer
+}
+
+// The Prompt API accepts a Blob directly for images. Using Blob instead of
+// createImageBitmap keeps the MIME type and avoids unsupported bitmap formats.
+async function convertImageToBlob(content: ImagePart): Promise<Blob> {
+  const { isLink, src } = resolveContentSource(content.data, 'ImagePart')
+  if (isLink) {
+    const res = await fetch(src)
+    if (!res.ok)
+      throw new Error('FailedToGetImage')
+    return res.blob()
+  }
+  return new Blob([base64ToUint8Array(src)])
 }
 
 async function convertXsaiContentToPromptApiContent(content: readonly Content[] | string): Promise<LanguageModelMessageContent[] | string> {
@@ -144,13 +154,13 @@ async function convertXsaiContentToPromptApiContent(content: readonly Content[] 
       case 'audio':
         promptContent.push({
           type: 'audio',
-          value: await convertAudioToAudioBuffer(contentItem),
+          value: await convertAudioToBuffer(contentItem),
         })
         break
       case 'image':
         promptContent.push({
           type: 'image',
-          value: await convertImageToImageBitmapSource(contentItem),
+          value: await convertImageToBlob(contentItem),
         })
         break
       case 'text':
@@ -222,6 +232,14 @@ async function readPromptStream(
   finally {
     reader.releaseLock()
   }
+}
+
+function resolveContentSource(data: string | URL, partType: string): { isLink: boolean, src: string } {
+  const src = data instanceof URL ? data.href : data
+  if (typeof src !== 'string' || src.length === 0)
+    throw new TypeError(`${partType}.dataNotStringOrURL`)
+  const isLink = /^(?:https?:|blob:|data:)/i.test(src) || src.startsWith('/') || src.startsWith('./')
+  return { isLink, src }
 }
 
 function toXSAIError(error: unknown): XSAIError {

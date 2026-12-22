@@ -60,13 +60,6 @@ The argument is basically the same as that of `LanguageModel.create()` from the 
 
 ## Known Issues
 
-### `downloadModel`
-
-When using the Prompt API download monitor, the progress callback does not return `1.0` upon completion. Instead, it stops at a value slightly below 1.0 (e.g., `0.97`), even though the download has finished successfully. Since that, the `onProgress` arguement will has the same problem that the last call of this function will return a value slightly below 1.0 (e.g., `0.97`) too.
-
-To solve this problem, you can utillize a lifecycle hook to run `checkPromptAvailability` that detects the availability. When the availability is `available`, set the progress to 1.
-The code of the playground gives an example.
-
 ### `createChatProvider`
 
 If the availability of the Prompt API is downloadable, the Gemini Nano model file will be downloaded after the `generateText()` or `streamText()` is called.
@@ -95,13 +88,17 @@ bun install xsai-chromium-prompt
 
 ### Multimodal
 
-The Chromium Prompt API's LLM supports multimodal inputs, including image and audio. To enable these capabilities, developers must explicitly declare the expected input types when initializing the chat provider.
+The Chromium Prompt API's LLM supports multimodal inputs, including image and audio. To enable these capabilities, developers must explicitly declare the expected input types, and **use the same options for `checkPromptAvailability()`, `downloadModel()`, and `createChatProvider()`**. Otherwise the availability status can report `available` for a text-only model while a multimodal session fails with `NotSupportedError`, or downloads the wrong model. Note that audio input also requires a GPU.
 
 For example
 ```ts
-const chatProvider = createChatProvider({
+const options = {
   expectedInputs: [{ type: 'audio' }, { type: 'image' }]
-})
+}
+
+await checkPromptAvailability(options)
+await downloadModel(progress => console.log(progress), options)
+const chatProvider = createChatProvider(options)
 ```
 
 ### Examples [(see above)](#xsai--chromium-prompt-api-provider)

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AudioPart, ImagePart, Message, UserMessageContent } from '@xsai/text'
+import type { LanguageModelCreateCoreOptions } from 'xsai-chromium-prompt'
 
 import { useDark, useToggle } from '@vueuse/core'
 import { collect, generateText, streamText } from '@xsai/text'
@@ -9,16 +10,87 @@ import { checkPromptAvailability, checkPromptExistSync, createChatProvider, down
 import InputFile from './components/InputFile.vue'
 import Progress from './components/Progress.vue'
 
+const AUDIO_TYPES = new Set([
+  'audio/mp3',
+  'audio/mpeg',
+  'audio/vnd.wave',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-pn-wav',
+  'audio/x-wav',
+])
+
+async function buildContentInput(text: string, files: File[]): Promise<string | UserMessageContent[]> {
+  if (files.length === 0)
+    return text
+  const parts: UserMessageContent[] = await convertFilesToContentParts(files)
+  if (text)
+    parts.push({ text, type: 'text' })
+  return parts
+}
+
+async function convertFilesToContentParts(files: File[]): Promise<(AudioPart | ImagePart)[]> {
+  const parts: (AudioPart | ImagePart)[] = []
+  for (const f of files) {
+    if (isAudio(f)) {
+      parts.push({
+        data: await fileToBase64(f),
+        type: 'audio',
+      })
+    }
+    else if (isImage(f)) {
+      parts.push({
+        data: await fileToBase64(f),
+        type: 'image',
+      })
+    }
+    else {
+      throw new Error('UnsupportedFile')
+    }
+  }
+  return parts
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = reader.result as string
+      resolve(dataUrl)
+    }
+    reader.onerror = error => reject(error)
+    reader.readAsDataURL(file)
+  })
+}
+
+function isAudio(file: File): boolean {
+  const type = file.type.toLowerCase()
+  return AUDIO_TYPES.has(type) || /\.(?:mp3|wav)$/i.test(file.name)
+}
+
+function isImage(file: File): boolean {
+  return file.type.toLowerCase().startsWith('image/')
+    || /\.(?:png|jpe?g|gif|webp|bmp|avif|svg)$/i.test(file.name)
+}
+
 const isDark = useDark()
 const toggleDark = useToggle(isDark)
+
+// Chrome requires availability(), download/create(), and prompt() to use the
+// same options; otherwise the status can report "available" for a text-only
+// model while a multimodal session fails with NotSupportedError.
+const createOptions: LanguageModelCreateCoreOptions = {
+  expectedInputs: [{ type: 'audio' }, { type: 'image' }],
+}
 
 // Check Availability
 const availability = ref('unavailable')
 const existence = ref(false)
 const downloadModelProgress = ref(0)
+const errorMessage = ref('')
 
 onMounted(async () => {
-  const availabilityNow = await checkPromptAvailability()
+  const availabilityNow = await checkPromptAvailability(createOptions)
   const existenceNow = checkPromptExistSync()
   availability.value = availabilityNow
   existence.value = existenceNow
@@ -27,8 +99,18 @@ onMounted(async () => {
 })
 
 async function download() {
-  const resultAvailability = await downloadModel(p => downloadModelProgress.value = p)
-  availability.value = resultAvailability
+  errorMessage.value = ''
+  try {
+    const resultAvailability = await downloadModel(p => downloadModelProgress.value = p, createOptions)
+    availability.value = resultAvailability === 'downloading'
+      ? await checkPromptAvailability(createOptions)
+      : resultAvailability
+    if (availability.value === 'available')
+      downloadModelProgress.value = 1
+  }
+  catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : String(error)
+  }
 }
 
 // conversation
@@ -56,57 +138,23 @@ function clean() {
   contextMessages.value = []
   userInput.value = ''
   systemPromptInput.value = ''
+  errorMessage.value = ''
 }
 
-const chatProvider = createChatProvider({ expectedInputs: [{ type: 'audio' }, { type: 'image' }] })
+const chatProvider = createChatProvider(createOptions)
 
 async function execute() {
-  function fileToBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => {
-        const dataUrl = reader.result as string
-        resolve(dataUrl)
-      }
-      reader.onerror = error => reject(error)
-      reader.readAsDataURL(file)
-    })
-  }
-  function isWav(type: string) {
-    const AUDIO_WAV = new Set<string>(['audio/vnd.wave', 'audio/wav', 'audio/x-wav'])
-    return AUDIO_WAV.has(type)
-  }
-  async function convertFilesToContentParts(files: File[]): Promise<(AudioPart | ImagePart)[]> {
-    const parts: (AudioPart | ImagePart)[] = []
-    for (const f of files) {
-      if (f.type === 'audio/mpeg' || isWav(f.type)) {
-        parts.push({
-          data: await fileToBase64(f),
-          type: 'audio',
-        })
-      }
-      else if (f.type.startsWith('image/')) {
-        parts.push({
-          data: await fileToBase64(f),
-          type: 'image',
-        })
-      }
-      else {
-        throw new Error('UnsupportedFile')
-      }
-    }
-    return parts
-  }
-
   isExecuting.value = true
   streamOutput.value = ''
+  errorMessage.value = ''
 
   const tempUserInput = userInput.value
   userInput.value = ''
   const tempFileInput = filesInput.value
   filesInput.value = []
 
-  let pureMessages: Message[] = structuredClone(toRaw(contextMessages.value))
+  const previousMessages: Message[] = structuredClone(toRaw(contextMessages.value))
+  let pureMessages: Message[] = structuredClone(previousMessages)
   if (pureMessages.length === 0 && systemPromptInput.value) {
     pureMessages = [
       { content: systemPromptInput.value, role: 'system' },
@@ -115,20 +163,13 @@ async function execute() {
   }
   let contentInput: string | UserMessageContent[]
   try {
-    if (tempFileInput.length > 0) {
-      const parts: UserMessageContent[] = await convertFilesToContentParts(tempFileInput)
-      parts.push({ text: tempUserInput, type: 'text' })
-      contentInput = parts
-    }
-    else {
-      contentInput = tempUserInput
-    }
+    contentInput = await buildContentInput(tempUserInput, tempFileInput)
   }
   catch {
     userInput.value = tempUserInput
     filesInput.value = tempFileInput
     isExecuting.value = false
-    alert('Unsupported File! Only mp3/wav Audio and Image Are Acceptable')
+    errorMessage.value = 'Unsupported File! Only mp3/wav Audio and Image Are Acceptable'
     return
   }
 
@@ -156,9 +197,11 @@ async function execute() {
       contextMessages.value = [...pureMessages, result.message]
     }
   }
-  catch {
+  catch (error) {
+    contextMessages.value = previousMessages
     userInput.value = tempUserInput
     filesInput.value = tempFileInput
+    errorMessage.value = error instanceof Error ? error.message : String(error)
   }
   finally {
     isExecuting.value = false
@@ -239,7 +282,8 @@ function formatContent(content: Message['content']): string {
       </ol>
       <div flex flex-row gap-2>
         <button
-          rounded-lg bg="blue-100 dark:blue-900" px-4 py-2 flex items-center gap-2 :disabled="isExecuting || userInput === '' || availability !== 'available'"
+          rounded-lg bg="blue-100 dark:blue-900" px-4 py-2 flex items-center gap-2
+          :disabled="isExecuting || (userInput === '' && filesInput.length === 0) || availability !== 'available'"
           @click="execute"
         >
           <template v-if="isExecuting">
@@ -256,11 +300,14 @@ function formatContent(content: Message['content']): string {
         >
           Clean
         </button>
-        <InputFile px-4 py-2 @update:model-value="handleFilesChange" />
+        <InputFile multiple px-4 py-2 @update:model-value="handleFilesChange" />
         <div px-4 py-2 flex items-center gap-2>
           <input v-model="isStream" type="checkbox">
           Stream
         </div>
+      </div>
+      <div v-if="errorMessage" text-red-600 dark:text-red-400>
+        {{ errorMessage }}
       </div>
     </div>
     <div flex flex-col gap-6>
