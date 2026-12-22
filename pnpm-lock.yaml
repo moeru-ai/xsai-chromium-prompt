@@ -164,15 +164,6 @@ settings:
 
 catalogs:
   default:
-    '@xsai/generate-text':
-      specifier: ^0.5.0
-      version: 0.5.0
-    '@xsai/shared-chat':
-      specifier: ^0.5.0
-      version: 0.5.0
-    '@xsai/stream-text':
-      specifier: ^0.5.0
-      version: 0.5.0
     '@xsai/text':
       specifier: ^1.0.0-beta.15
       version: 1.0.0-beta.15
@@ -221,15 +212,9 @@ importers:
       '@vueuse/core':
         specifier: ^14.3.0
         version: 14.3.0(vue@3.5.39(typescript@6.0.3))
-      '@xsai/generate-text':
+      '@xsai/text':
         specifier: 'catalog:'
-        version: 0.5.0
-      '@xsai/shared-chat':
-        specifier: 'catalog:'
-        version: 0.5.0
-      '@xsai/stream-text':
-        specifier: 'catalog:'
-        version: 0.5.0
+        version: 1.0.0-beta.15
       xsai-chromium-prompt:
         specifier: workspace:^
         version: link:../package
@@ -1406,24 +1391,9 @@ packages:
     peerDependencies:
       vue: ^3.5.0
 
-  '@xsai/generate-text@0.5.0':
-    resolution: {integrity: sha512-VONNlaayHgijhovG6cv8FGe0fpwRu+vB35IR4hhLKUQqBUHUrLczf6Mc9PyfbRniyKFwYO8icD0YbYCgGKa2Yg==}
-
-  '@xsai/shared-chat@0.5.0':
-    resolution: {integrity: sha512-y3hr0vqul6BHPNmwnGEbIgC/P7eVyRgik+srdGYDJc+IsCBlD0Aw2QhmxJtQd89XrJkv0XN9GG7/5HoDLpYeOw==}
-
-  '@xsai/shared-stream@0.5.0':
-    resolution: {integrity: sha512-SYCrnjD63Uc2JaxuN+nLKNq24Csspz/+fqHIXFVMQXwoNUuNZzPUd1fverPYJmQ2IGCvdQD6+Jue7rm6OQTJZA==}
-
-  '@xsai/shared@0.5.0':
-    resolution: {integrity: sha512-o8arA7Lew9pedOG2bmbLLpmjLU9DyYqW6ByvHK1pxQdhLDRRngyDA8PeEFHwn1SZ0shuedNhI5vYfYIGaUvJ5w==}
-
   '@xsai/shared@1.0.0-beta.15':
     resolution: {integrity: sha512-BgGRxgXA0wDXHLXE3Uph1GtNxX3vp7asjF7VXlO3cVDGDlTv1XSphj6sxK9sx/fLqI3oGbWGF7MWwS/nlpY+og==}
     engines: {node: '>=26'}
-
-  '@xsai/stream-text@0.5.0':
-    resolution: {integrity: sha512-JmWQl9kiobGyWEjU3N68aFsiN6u+0okm6eT/G6n4/C/XznF0nAgj8BhEAxfFE+Jq+YA9Gl4iukUdbt/JzBGtmw==}
 
   '@xsai/text@1.0.0-beta.15':
     resolution: {integrity: sha512-ZmltRoeIDEJF9R8UMEEcM/2QNNsSJ9vJcOZfNeDVCAKXUCvGT6Hp6P3hk59w36pXqCyzeBTlQH3cTJFc/CIGjQ==}
@@ -4078,28 +4048,7 @@ snapshots:
     dependencies:
       vue: 3.5.39(typescript@6.0.3)
 
-  '@xsai/generate-text@0.5.0':
-    dependencies:
-      '@xsai/shared': 0.5.0
-      '@xsai/shared-chat': 0.5.0
-
-  '@xsai/shared-chat@0.5.0':
-    dependencies:
-      '@xsai/shared': 0.5.0
-
-  '@xsai/shared-stream@0.5.0':
-    dependencies:
-      '@xsai/shared': 0.5.0
-
-  '@xsai/shared@0.5.0': {}
-
   '@xsai/shared@1.0.0-beta.15': {}
-
-  '@xsai/stream-text@0.5.0':
-    dependencies:
-      '@xsai/shared': 0.5.0
-      '@xsai/shared-chat': 0.5.0
-      '@xsai/shared-stream': 0.5.0
 
   '@xsai/text@1.0.0-beta.15':
     dependencies:

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import type { CommonContentPart, Message } from '@xsai/shared-chat'
+import type { AudioPart, ImagePart, Message, UserMessageContent } from '@xsai/text'
 
 import { useDark, useToggle } from '@vueuse/core'
-import { generateText } from '@xsai/generate-text'
-import { streamText } from '@xsai/stream-text'
+import { collect, generateText, streamText } from '@xsai/text'
 import { computed, onMounted, ref, toRaw } from 'vue'
 import { checkPromptAvailability, checkPromptExistSync, createChatProvider, downloadModel } from 'xsai-chromium-prompt'
 
@@ -50,7 +49,7 @@ function handleFilesChange(files: File[]) {
 
 // not include System Prompt
 const contextMessages = ref<Message[]>([])
-const isStream = ref(false)
+const isStream = ref(true)
 const streamOutput = ref('')
 
 function clean() {
@@ -77,28 +76,19 @@ async function execute() {
     const AUDIO_WAV = new Set<string>(['audio/vnd.wave', 'audio/wav', 'audio/x-wav'])
     return AUDIO_WAV.has(type)
   }
-  async function convertFilesToContentParts(files: File[]): Promise<CommonContentPart[]> {
-    const parts: CommonContentPart[] = []
+  async function convertFilesToContentParts(files: File[]): Promise<(AudioPart | ImagePart)[]> {
+    const parts: (AudioPart | ImagePart)[] = []
     for (const f of files) {
-      if (f.type === 'audio/mpeg') {
-        const base64 = await fileToBase64(f)
+      if (f.type === 'audio/mpeg' || isWav(f.type)) {
         parts.push({
-          input_audio: { data: base64.split(',')[1] as string, format: 'mp3' },
-          type: 'input_audio',
-        })
-      }
-      else if (isWav(f.type)) {
-        const base64 = await fileToBase64(f)
-        parts.push({
-          input_audio: { data: base64.split(',')[1] as string, format: 'wav' },
-          type: 'input_audio',
+          data: await fileToBase64(f),
+          type: 'audio',
         })
       }
       else if (f.type.startsWith('image/')) {
-        const base64 = await fileToBase64(f)
         parts.push({
-          image_url: { url: base64 },
-          type: 'image_url',
+          data: await fileToBase64(f),
+          type: 'image',
         })
       }
       else {
@@ -116,17 +106,17 @@ async function execute() {
   const tempFileInput = filesInput.value
   filesInput.value = []
 
-  let pureMessages = structuredClone(toRaw(contextMessages.value)) as Message[]
+  let pureMessages: Message[] = structuredClone(toRaw(contextMessages.value))
   if (pureMessages.length === 0 && systemPromptInput.value) {
     pureMessages = [
       { content: systemPromptInput.value, role: 'system' },
       ...pureMessages,
     ]
   }
-  let contentInput: CommonContentPart[] | string
+  let contentInput: string | UserMessageContent[]
   try {
     if (tempFileInput.length > 0) {
-      const parts = await convertFilesToContentParts(tempFileInput)
+      const parts: UserMessageContent[] = await convertFilesToContentParts(tempFileInput)
       parts.push({ text: tempUserInput, type: 'text' })
       contentInput = parts
     }
@@ -148,21 +138,22 @@ async function execute() {
 
   try {
     if (isStream.value) {
-      const { messages, textStream } = streamText({
-        ...chatProvider.chat(),
-        messages: pureMessages,
-      })
-      for await (const textPart of textStream) {
-        streamOutput.value += textPart
+      const [renderStream, collectStream] = streamText(chatProvider.model, {
+        input: pureMessages,
+      }).tee()
+      const resultPromise = collect(collectStream)
+      for await (const event of renderStream) {
+        if (event.type === 'text.delta')
+          streamOutput.value += event.delta
       }
-      contextMessages.value = await messages
+      const result = await resultPromise
+      contextMessages.value = [...pureMessages, result.message]
     }
     else {
-      const { messages } = await generateText({
-        ...chatProvider.chat(),
-        messages: pureMessages,
+      const result = await generateText(chatProvider.model, {
+        input: pureMessages,
       })
-      contextMessages.value = messages
+      contextMessages.value = [...pureMessages, result.message]
     }
   }
   catch {
@@ -176,8 +167,14 @@ async function execute() {
 
 // render
 const contextMessagesWithoutSystemPrompt = computed(() =>
-  contextMessages.value.filter(i => i.role !== 'system' && i.role !== 'developer'),
+  contextMessages.value.filter(i => i.role !== 'system'),
 )
+
+function formatContent(content: Message['content']): string {
+  if (typeof content === 'string')
+    return content
+  return content.map(part => part.type === 'text' ? part.text : `[${part.type}]`).join('')
+}
 </script>
 
 <template>
@@ -269,14 +266,14 @@ const contextMessagesWithoutSystemPrompt = computed(() =>
     <div flex flex-col gap-6>
       <ol
         v-for="msg in contextMessagesWithoutSystemPrompt"
-        :key="`${msg.role}-${msg.content?.toString()}`"
+        :key="`${msg.role}-${formatContent(msg.content)}`"
         flex flex-col gap-6
       >
         <li flex flex-col gap-2>
           <h4 text-lg>
             <b>{{ msg.role }}</b>
           </h4>
-          <div>{{ msg.content }}</div>
+          <div>{{ formatContent(msg.content) }}</div>
         </li>
       </ol>
       <div v-if="isExecuting && isStream" flex flex-col gap-2>

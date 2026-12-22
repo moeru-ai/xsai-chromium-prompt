@@ -15,20 +15,19 @@ AI on Chrome)
 xsAI Chromium Prompt API Provider aligned the API of xsAI:
 
 ```ts
-import { generateText } from '@xsai/generate-text'
+import { generateText } from '@xsai/text'
 import { checkPromptAvailability, createChatProvider } from 'xsai-chromium-prompt'
 
 const existence = checkPromptExistSync()
 
 const availability = await checkPromptAvailability()
 if (availability === 'available') {
-  const chatProvider = createChatProvider()
-  const { text } = await generateText({
-    ...chatProvider.chat(),
-    messages: [{
+  const { model } = createChatProvider()
+  const { text } = await generateText(model, {
+    input: [{
       content: 'Why is the sky blue?',
-      role: 'user'
-    }]
+      role: 'user',
+    }],
   })
 }
 ```
@@ -49,11 +48,11 @@ The first argument is the function to get the download progress on time. The sec
 
 ### `createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider`
 
-The argument is basically the same as that of `LanguageModel.create()` from the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api#create_a_session), expect `signal` and `monitor`. It returns a xsai 0.x `ChatProvider` of Prompt API.
+The argument is basically the same as that of `LanguageModel.create()` from the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api#create_a_session), expect `signal` and `monitor`. It returns `{ protocol: 'chat-completions', model }`, where `model` is a xsai 1.0 `LanguageModel` of the Prompt API.
 
 ## Features
 
-`xsai-chromium-prompt` is just a wrapper for [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables  `xsai` to interface with Gemini Nano in Chrome. Text is the only available sub-provider due to the limitation of AI on Chrome, which means that it can only create a provider for `@xsai/generate-text` and `@xsai/stream-text`.
+`xsai-chromium-prompt` is just a wrapper for [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables  `xsai` to interface with Gemini Nano in Chrome. Text is the only available sub-provider due to the limitation of AI on Chrome, which means that it can only create a provider for `@xsai/text`.
 
 ### Runtime-agnostic
 

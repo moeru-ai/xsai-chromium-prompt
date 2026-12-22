@@ -27,9 +27,7 @@
   },
   "dependencies": {
     "@vueuse/core": "^14.3.0",
-    "@xsai/generate-text": "catalog:",
-    "@xsai/shared-chat": "catalog:",
-    "@xsai/stream-text": "catalog:",
+    "@xsai/text": "catalog:",
     "xsai-chromium-prompt": "workspace:^"
   },
   "devDependencies": {
