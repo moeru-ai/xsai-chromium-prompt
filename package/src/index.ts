@@ -25,6 +25,8 @@ export type LanguageModelSamplingMode
     | 'most-creative'
     | 'most-predictable'
     | 'predictable'
+    | 'slightly-creative'
+    | 'slightly-predictable'
 
 /**
  * samplingMode and the raw sampling params (topK, temperature) are mutually exclusive.
@@ -281,6 +283,7 @@ export const createLanguageModel = (options?: LanguageModelCreateCoreOptions): X
           reason: 'stop',
           status: 'completed',
           type: 'step.end',
+          // Prompt API can only provide a contextUsage as the totalTokens, but the usage must have inputTokens/outputTokens values.
           usage: {
             inputTokens: contextUsage,
             outputTokens: 0,
