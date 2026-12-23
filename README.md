@@ -16,13 +16,13 @@ xsAI Chromium Prompt API Provider aligned the API of xsAI:
 
 ```ts
 import { generateText } from '@xsai/text'
-import { checkPromptAvailability, createChatProvider } from 'xsai-chromium-prompt'
+import { checkPromptAvailability, checkPromptExistSync, createLanguageModel } from 'xsai-chromium-prompt'
 
 const existence = checkPromptExistSync()
 
 const availability = await checkPromptAvailability()
 if (availability === 'available') {
-  const { model } = createChatProvider()
+  const model = createLanguageModel()
   const { text } = await generateText(model, {
     input: [{
       content: 'Why is the sky blue?',
@@ -40,19 +40,19 @@ No arguments. It returns a bool value and performs a basic check to see if the P
 
 ### `checkPromptAvailability(options?: LanguageModelCreateCoreOptions): Promise<Availability>`
 
-The argument is the same as that of `LanguageModel.availability()` from the [Prompt API](https://developer.chrome.com/docs/ai/get-started#model_download). The return is same as that too. It can check the availability
+The argument is the same as that of `LanguageModel.availability()` from the [Prompt API](https://developer.chrome.com/docs/ai/get-started#model_download). The return is the same as that too. It checks Prompt API availability and returns `'unavailable'` if the check fails.
 
 ### `downloadModel(onProgress?: (progress: number) => void, options?: LanguageModelCreateCoreOptions): Promise<Availability>`
 
 The first argument is the function to get the download progress on time. The second argument is the same as that of `LanguageModel.availability()` from the [Prompt API](https://developer.chrome.com/docs/ai/get-started#model_download). The return is the same as that too. It can start to download the model or check the status of downloading including download progress
 
-### `createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider`
+### `createLanguageModel(options?: LanguageModelCreateCoreOptions): LanguageModel`
 
-The argument is basically the same as that of `LanguageModel.create()` from the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api#create_a_session), expect `signal` and `monitor`. It returns `{ protocol: 'chat-completions', model }`, where `model` is a xsai 1.0 `LanguageModel` of the Prompt API.
+The argument is basically the same as that of `LanguageModel.create()` from the [Prompt API](https://developer.chrome.com/docs/ai/prompt-api#create_a_session), except `signal` and `monitor`. It returns an xsai 1.0 `LanguageModel` for the Prompt API.
 
 ## Features
 
-`xsai-chromium-prompt` is just a wrapper for [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables  `xsai` to interface with Gemini Nano in Chrome. Text is the only available sub-provider due to the limitation of AI on Chrome, which means that it can only create a provider for `@xsai/text`.
+`xsai-chromium-prompt` is a wrapper for the [🦖 Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api). It enables `xsai` to interface with Gemini Nano in Chrome through `@xsai/text`'s text generation APIs. The Prompt API session can accept multimodal inputs (text, image, and audio) when supported by the browser and configured via `expectedInputs`.
 
 ### Runtime-agnostic
 
@@ -60,7 +60,7 @@ The argument is basically the same as that of `LanguageModel.create()` from the 
 
 ## Known Issues
 
-### `createChatProvider`
+### `createLanguageModel`
 
 If the availability of the Prompt API is downloadable, the Gemini Nano model file will be downloaded after the `generateText()` or `streamText()` is called.
 
@@ -78,7 +78,7 @@ npm install xsai-chromium-prompt
 yarn add xsai-chromium-prompt
 
 # pnpm
-pnpm install xsai-chromium-prompt
+pnpm add xsai-chromium-prompt
 
 # bun
 bun install xsai-chromium-prompt
@@ -88,7 +88,7 @@ bun install xsai-chromium-prompt
 
 ### Multimodal
 
-The Chromium Prompt API's LLM supports multimodal inputs, including image and audio. To enable these capabilities, developers must explicitly declare the expected input types, and **use the same options for `checkPromptAvailability()`, `downloadModel()`, and `createChatProvider()`**. Otherwise the availability status can report `available` for a text-only model while a multimodal session fails with `NotSupportedError`, or downloads the wrong model. Note that audio input also requires a GPU.
+The Chromium Prompt API's LLM supports multimodal inputs, including image and audio. To enable these capabilities, developers must explicitly declare the expected input types, and **use the same options for `checkPromptAvailability()`, `downloadModel()`, and `createLanguageModel()`**. Otherwise the availability status can report `available` for a text-only model while a multimodal session fails with `NotSupportedError`, or downloads the wrong model. Note that audio input also requires a GPU.
 
 For example
 ```ts
@@ -98,7 +98,7 @@ const options = {
 
 await checkPromptAvailability(options)
 await downloadModel(progress => console.log(progress), options)
-const chatProvider = createChatProvider(options)
+const model = createLanguageModel(options)
 ```
 
 ### Examples [(see above)](#xsai--chromium-prompt-api-provider)
@@ -109,4 +109,4 @@ xsAI [Chromium Prompt API](https://developer.chrome.com/docs/ai/prompt-api) is c
 
 ## License
 
-[MIT](LICENSE.md)
+[MIT](LICENSE)

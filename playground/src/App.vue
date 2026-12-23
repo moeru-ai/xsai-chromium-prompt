@@ -5,7 +5,7 @@ import type { LanguageModelCreateCoreOptions } from 'xsai-chromium-prompt'
 import { useDark, useToggle } from '@vueuse/core'
 import { collect, generateText, streamText } from '@xsai/text'
 import { computed, onMounted, ref, toRaw } from 'vue'
-import { checkPromptAvailability, checkPromptExistSync, createChatProvider, downloadModel } from 'xsai-chromium-prompt'
+import { checkPromptAvailability, checkPromptExistSync, createLanguageModel, downloadModel } from 'xsai-chromium-prompt'
 
 import InputFile from './components/InputFile.vue'
 import Progress from './components/Progress.vue'
@@ -141,7 +141,7 @@ function clean() {
   errorMessage.value = ''
 }
 
-const chatProvider = createChatProvider(createOptions)
+const model = createLanguageModel(createOptions)
 
 async function execute() {
   isExecuting.value = true
@@ -179,7 +179,7 @@ async function execute() {
 
   try {
     if (isStream.value) {
-      const [renderStream, collectStream] = streamText(chatProvider.model, {
+      const [renderStream, collectStream] = streamText(model, {
         input: pureMessages,
       }).tee()
       const resultPromise = collect(collectStream)
@@ -191,7 +191,7 @@ async function execute() {
       contextMessages.value = [...pureMessages, result.message]
     }
     else {
-      const result = await generateText(chatProvider.model, {
+      const result = await generateText(model, {
         input: pureMessages,
       })
       contextMessages.value = [...pureMessages, result.message]

@@ -52,11 +52,6 @@ export interface LanguageModelToolFunction {
   (...args: any[]): Promise<string>
 }
 
-interface ChatProvider {
-  model: XSALanguageModel
-  protocol: 'chat-completions'
-}
-
 type LanguageModelMessageType = 'audio' | 'image' | 'text'
 
 export async function checkPromptAvailability(options?: LanguageModelCreateCoreOptions): Promise<Availability> {
@@ -248,8 +243,8 @@ function toXSAIError(error: unknown): XSAIError {
   return new XSAIError('model-error', error instanceof Error ? error.message : String(error), { cause: error })
 }
 
-export const createChatProvider = (options?: LanguageModelCreateCoreOptions): ChatProvider => {
-  const languageModel: XSALanguageModel = async ({ input, signal }) => new ReadableStream<TextEvent>({
+export const createLanguageModel = (options?: LanguageModelCreateCoreOptions): XSALanguageModel => {
+  return async ({ input, signal }) => new ReadableStream<TextEvent>({
     async start(controller) {
       controller.enqueue({ type: 'step.start' })
       let session: LanguageModel | undefined
@@ -308,9 +303,4 @@ export const createChatProvider = (options?: LanguageModelCreateCoreOptions): Ch
       }
     },
   })
-
-  return {
-    model: languageModel,
-    protocol: 'chat-completions',
-  }
 }
